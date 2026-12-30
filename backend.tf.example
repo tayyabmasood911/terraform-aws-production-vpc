@@ -1,0 +1,15 @@
+# Example remote state backend configuration (S3 + DynamoDB state locking).
+# Copy this file to backend.tf in your root deployment stack and replace the
+# placeholder values with your own state bucket, key, region, and lock table.
+#
+# Do not commit an active backend.tf inside a reusable module repository.
+
+terraform {
+  backend "s3" {
+    bucket         = "REPLACE_WITH_YOUR_STATE_BUCKET"
+    key            = "network/vpc/terraform.tfstate"
+    region         = "us-east-1"
+    dynamodb_table = "REPLACE_WITH_YOUR_LOCK_TABLE"
+    encrypt        = true
+  }
+}

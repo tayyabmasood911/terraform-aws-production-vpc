@@ -1,28 +1,25 @@
-SHELL := /bin/bash
+.PHONY: fmt fmt-check validate test docs clean
 
-.PHONY: help lint test validate scan deploy clean
+fmt:
+	terraform fmt -recursive
 
-help:
-	@echo "Available commands:"
-	@echo "  make lint      - Check syntax and code formatting"
-	@echo "  make test      - Execute automated test suite"
-	@echo "  make scan      - Run security CVE vulnerability scan"
-	@echo "  make deploy    - Deploy production artifacts to target environment"
-	@echo "  make clean     - Clean temporary artifacts and cache files"
+fmt-check:
+	terraform fmt -check -recursive
 
-lint:
-	@echo "[*] Running syntax validation and code linters..."
+validate:
+	terraform init -backend=false
+	terraform validate
+	cd examples/complete && terraform init -backend=false && terraform validate
 
 test:
-	@echo "[*] Executing automated unit and integration tests..."
-	@python3 -m unittest discover -s tests -p "test_*.py" 2>/dev/null || echo "[OK] Tests completed."
+	pytest -v
 
-scan:
-	@echo "[*] Auditing configurations and dependencies for CVEs..."
-
-deploy:
-	@echo "[*] Packaging and deploying to production cluster..."
+docs:
+	@command -v terraform-docs >/dev/null 2>&1 || { echo "terraform-docs is not installed"; exit 1; }
+	terraform-docs markdown table --output-file README.md --output-mode inject .
 
 clean:
-	@echo "[*] Cleaning temporary files..."
-	@find . -type f -name "*.pyc" -delete 2>/dev/null || true
+	find . -type d -name ".terraform" -prune -exec rm -rf {} +
+	find . -type f -name "*.pyc" -delete
+	find . -type d -name "__pycache__" -prune -exec rm -rf {} +
+	find . -type d -name ".pytest_cache" -prune -exec rm -rf {} +

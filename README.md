@@ -1,132 +1,142 @@
-# :rocket: Terraform Aws Production Vpc
+# terraform-aws-production-vpc
 
 <p align="center">
-  <img src="docs/images/architecture-white.jpg" width="100%" />
+  <img src="docs/images/architecture-white.jpg" alt="AWS VPC architecture diagram" width="100%" />
 </p>
 
-<div align="center">
+Reusable Terraform module that provisions an AWS VPC across 2 or 3 Availability Zones with public subnets, private subnets, optional isolated database subnets, NAT Gateways, Gateway VPC endpoints, and VPC Flow Logs to CloudWatch Logs.
 
-[![Status](https://img.shields.io/badge/status-production--ready-brightgreen?style=for-the-badge&logo=git)]()
-[![Domain](https://img.shields.io/badge/domain-Cloud--Architecture--and--IaC-blueviolet?style=for-the-badge)]()
-[![License: MIT](https://img.shields.io/badge/License-MIT-yellow.svg?style=for-the-badge)](LICENSE)
-[![PRs Welcome](https://img.shields.io/badge/PRs-welcome-brightgreen.svg?style=for-the-badge&logo=github)](https://github.com/tayyabmasood911/terraform-aws-production-vpc/pulls)
-[![Security Hardened](https://img.shields.io/badge/security-hardened-red?style=for-the-badge&logo=shield)]()
+> **Status & Scope:** This module has been formatted and validated statically with Terraform (`terraform fmt -check -recursive`, `terraform init -backend=false`, `terraform validate`) and pytest checks. It has **not** been live-deployed or load-tested against an AWS account in this repository. Always run `terraform plan` and review resources and costs before applying in your own AWS account.
 
-</div>
+## What Is Included
 
----
+- **VPC** with DNS hostnames and DNS support enabled (`aws_vpc.main`)
+- **Internet Gateway** (`aws_internet_gateway.main`) and public route table (`0.0.0.0/0` -> IGW)
+- **Public & private subnets** across 2 or 3 Availability Zones (`az_count` or explicit `availability_zones`), with optional EKS subnet discovery tags (`cluster_name_for_tags`)
+- **Optional isolated database subnets** (`create_database_subnets = true`) with a dedicated route table containing no IGW or NAT routes
+- **NAT Gateways & Elastic IPs** (`enable_nat_gateway`), supporting either one NAT Gateway per AZ (default) or a single shared NAT Gateway (`single_nat_gateway = true`)
+- **Gateway VPC Endpoints** for S3 (`enable_s3_endpoint = true` by default) and optional DynamoDB (`enable_dynamodb_endpoint = false`)
+- **VPC Flow Logs** (`enable_flow_logs = true`) delivering to a CloudWatch Logs group with configurable retention, traffic type, optional KMS key ARN, and IAM role
+- **Remote state example** in [`backend.tf.example`](backend.tf.example) (S3 + DynamoDB locking)
+- **Complete usage example** in [`examples/complete/`](examples/complete/)
 
-## :memo: Executive Summary
+## Companion Repository
 
-**Terraform Aws Production Vpc** is an enterprise-grade production engineering implementation designed for mission-critical deployments. Built to meet stringent requirements for **99.99% availability**, zero-trust security boundaries, automated resilience, and seamless CI/CD delivery.
+This module outputs `vpc_id`, `private_subnet_ids`, and `public_subnet_ids` designed to feed directly into:
 
-Key operational outcomes:
-- **Resilience:** Multi-zone high availability with automated fault detection and recovery.
-- **Scalability:** Elastic horizontal scaling responsive to real-time workload demand.
-- **Security:** Strict adherence to least-privilege RBAC, encrypted communications, and zero committed secrets.
-- **Maintainability:** Modular, declarative configuration aligned with cloud-native industry standards.
+- [terraform-aws-eks-production-cluster](https://github.com/tayyabmasood911/terraform-aws-eks-production-cluster)
 
----
-
-## :building_construction: System Architecture
-
-```text
-+-------------------------------------------------------------------------------+
-|                       Terraform Aws Production Vpc Architecture Blueprint                    |
-|                                                                               |
-|   [Client Ingress] ===> [API Gateway / Traffic Router (TLS 1.3 / mTLS)]       |
-|                                     |                                         |
-|                                     v                                         |
-|                         [Core Workload Cluster]                               |
-|                         (Multi-Replica / Multi-AZ)                            |
-|                                     |                                         |
-|                 +-------------------+-------------------+                     |
-|                 |                                       |                     |
-|                 v                                       v                     |
-|     [Persistence & Storage Layer]           [Observability & Telemetry Engine]|
-|      (Encrypted at Rest / KMS)              (Prometheus / OTLP / OpenSearch)  |
-+-------------------------------------------------------------------------------+
-```
-
----
-
-## :sparkles: Key Enterprise Capabilities
-
-- :zap: **High Availability & Fault Tolerance:** Eliminates single points of failure via multi-node redundancy and health check probes.
-- :shield: **Zero-Trust Security Posture:** Enforces non-root runtime environments, ephemeral credentials, and automated vulnerability scanning.
-- :chart_with_upwards_trend: **Elastic Autoscaling:** Dynamic resource provisioning based on custom throughput, memory pressure, and queue depth.
-- :mag: **Full-Stack Observability:** Standardized structured telemetry, metrics instrumentation, and distributed request tracing.
-- :package: **GitOps & CI/CD Automation:** Infrastructure and configuration managed declaratively with automated testing and continuous deployment.
-
----
-
-## :file_folder: Repository Directory Structure
+## Repository Layout
 
 ```text
 .
-|-- config/              # Declarative configuration and environment definitions
-|-- src/                 # Production source code and manifests
-|-- scripts/             # Operational automation, setup, and maintenance scripts
-|-- tests/               # Comprehensive validation and unit test suites
-|-- LICENSE              # MIT Open Source License
-`-- README.md            # Enterprise architectural documentation
+|-- .github/workflows/ci.yml   # terraform fmt, validate (root + example), and pytest
+|-- docs/images/               # Architecture visuals
+|-- examples/complete/         # Working example invoking the root module
+|-- tests/test_validation.py   # Static integrity and security hygiene checks
+|-- backend.tf.example         # Example S3 + DynamoDB backend configuration
+|-- main.tf                    # VPC, subnets, IGW, NAT Gateways, routes, flow logs
+|-- outputs.tf                 # Module outputs
+|-- variables.tf               # Typed inputs with validation blocks
+|-- versions.tf                # Terraform and AWS provider constraints
+|-- vpc_endpoints.tf           # S3 and optional DynamoDB gateway endpoints
+`-- Makefile                   # Local fmt, validate, test, docs, clean targets
 ```
 
----
+## Requirements
 
-## :zap: Quick Start & Deployment
+| Name | Version |
+| :--- | :--- |
+| Terraform | `>= 1.5.0` |
+| `hashicorp/aws` | `>= 5.0, < 6.0` |
 
-### Prerequisites
-- Git `>= 2.40`
-- Docker Engine `>= 24.0` / Cloud CLI (AWS / GCP / Azure / Kubernetes)
+## Usage
 
-### Deployment Steps
-```bash
-# 1. Clone the repository
-git clone https://github.com/tayyabmasood911/terraform-aws-production-vpc.git
-cd terraform-aws-production-vpc
+```hcl
+module "vpc" {
+  source = "git::https://github.com/tayyabmasood911/terraform-aws-production-vpc.git?ref=main"
 
-# 2. Inspect and configure environment parameters
-cp config/example.env config/.env
+  name_prefix              = "my-app-vpc"
+  vpc_cidr                 = "10.0.0.0/16"
+  az_count                 = 3
+  create_database_subnets  = true
+  single_nat_gateway       = false
+  enable_s3_endpoint       = true
+  enable_dynamodb_endpoint = true
+  enable_flow_logs         = true
+  flow_log_retention_days  = 30
+  cluster_name_for_tags    = "my-app-eks"
 
-# 3. Validate configurations and syntax
-# Run linters, dry-run validations, or unit test suites
-
-# 4. Deploy workloads / infrastructure
-# Execute deployment manifests or container runtime
+  tags = {
+    Environment = "staging"
+  }
+}
 ```
 
----
+## Cost Note
 
-## :gear: Configuration Reference
+- **NAT Gateways** are billed hourly per gateway plus per-GB data processing. Three NAT Gateways across 3 AZs cost significantly more than one; set `single_nat_gateway = true` when cross-AZ NAT isolation is not required (or `enable_nat_gateway = false` if no outbound internet access is needed from private subnets).
+- **VPC Flow Logs** incur CloudWatch Logs ingestion and storage charges based on traffic volume and `flow_log_retention_days`.
+- **Gateway VPC Endpoints** (S3 and DynamoDB) have no hourly charge and avoid routing that traffic through NAT Gateways.
 
-| Parameter | Type | Default | Description |
+## Inputs
+
+| Name | Type | Default | Description |
 | :--- | :--- | :--- | :--- |
-| `ENVIRONMENT` | string | `production` | Deployment environment target (`staging`, `production`) |
-| `LOG_LEVEL` | string | `info` | Structured logging verbosity (`debug`, `info`, `warn`, `error`) |
-| `METRICS_ENABLED` | boolean | `true` | Enables real-time Prometheus / OpenTelemetry telemetry export |
-| `TLS_MIN_VERSION` | string | `TLSv1.3` | Minimum allowable TLS protocol version for network traffic |
+| `name_prefix` | `string` | `"production-vpc"` | Name prefix applied to VPC resources. |
+| `vpc_cidr` | `string` | `"10.0.0.0/16"` | IPv4 CIDR block for the VPC (`/24` or shorter). |
+| `az_count` | `number` | `3` | Number of Availability Zones (`2` or `3`) when `availability_zones` is empty. |
+| `availability_zones` | `list(string)` | `[]` | Explicit list of 2 or 3 Availability Zones. |
+| `public_subnet_cidrs` | `list(string)` | `[]` | Optional explicit public subnet CIDRs. |
+| `private_subnet_cidrs` | `list(string)` | `[]` | Optional explicit private subnet CIDRs. |
+| `database_subnet_cidrs` | `list(string)` | `[]` | Optional explicit database subnet CIDRs. |
+| `map_public_ip_on_launch` | `bool` | `false` | Auto-assign public IPv4 addresses on public subnet launches. |
+| `create_database_subnets` | `bool` | `false` | Create isolated database subnets and route table. |
+| `enable_nat_gateway` | `bool` | `true` | Provision NAT Gateways for private subnets. |
+| `single_nat_gateway` | `bool` | `false` | Use one shared NAT Gateway instead of one per AZ. |
+| `enable_s3_endpoint` | `bool` | `true` | Create an S3 Gateway VPC endpoint. |
+| `enable_dynamodb_endpoint` | `bool` | `false` | Create a DynamoDB Gateway VPC endpoint. |
+| `enable_flow_logs` | `bool` | `true` | Enable VPC Flow Logs to CloudWatch Logs. |
+| `flow_log_traffic_type` | `string` | `"ALL"` | Traffic captured (`ACCEPT`, `REJECT`, or `ALL`). |
+| `flow_log_retention_days` | `number` | `30` | CloudWatch Logs retention period in days. |
+| `flow_log_kms_key_id` | `string` | `null` | Optional KMS key ARN for Flow Logs log group encryption. |
+| `cluster_name_for_tags` | `string` | `null` | Optional EKS cluster name for subnet discovery tags. |
+| `tags` | `map(string)` | `{}` | Additional tags for all taggable resources. |
 
----
+## Outputs
 
-## :lock: Security, Compliance & Governance
+| Name | Description |
+| :--- | :--- |
+| `vpc_id` | ID of the VPC. |
+| `vpc_cidr` | IPv4 CIDR block of the VPC. |
+| `availability_zones` | Availability Zones used by the subnets. |
+| `public_subnet_ids` | IDs of the public subnets. |
+| `private_subnet_ids` | IDs of the private subnets. |
+| `database_subnet_ids` | IDs of the isolated database subnets (empty when disabled). |
+| `nat_gateway_ids` | IDs of the NAT Gateways. |
+| `nat_public_ips` | Public Elastic IPs attached to the NAT Gateways. |
+| `igw_id` | ID of the Internet Gateway. |
+| `route_table_ids` | Map containing `public`, `private`, and `database` route table IDs. |
+| `flow_log_id` | ID of the VPC Flow Log (`null` when disabled). |
+| `flow_log_group_arn` | ARN of the CloudWatch Logs group (`null` when disabled). |
+| `s3_endpoint_id` | ID of the S3 Gateway VPC endpoint (`null` when disabled). |
+| `dynamodb_endpoint_id` | ID of the DynamoDB Gateway VPC endpoint (`null` when disabled). |
 
-1. **Least-Privilege Execution:** Services run under restricted service accounts with zero root permissions.
-2. **Encrypted Data In-Flight & At-Rest:** AES-256 / KMS envelope encryption for persistent state and TLS 1.3 for network transport.
-3. **Automated Supply Chain Security:** All dependencies and container images verified against CVE databases using Trivy and Semgrep.
-4. **Zero-Secret Guarantee:** No hardcoded tokens, passwords, or private keys exist in this codebase.
+## Local Verification
 
----
+```bash
+terraform fmt -check -recursive
+terraform init -backend=false
+terraform validate
+pytest -v
+```
 
-## :bust_in_silhouette: Author & Maintainer
+Equivalent `make` targets: `make fmt`, `make fmt-check`, `make validate`, `make test`, `make docs`, `make clean`.
 
-**Tayyab Masood**  
-Cloud Solutions Architect & Senior DevOps Engineer  
-- :globe_with_meridians: **GitHub:** [@tayyabmasood911](https://github.com/tayyabmasood911)  
-- :scroll: **Certification:** AWS Certified Solutions Architect - Associate  
+## Security
 
----
+See [SECURITY.md](SECURITY.md) for vulnerability reporting guidelines. Default settings disable `map_public_ip_on_launch` on public subnets and leave database subnets isolated without internet routes.
 
-## :page_facing_up: License
+## License
 
-This project is licensed under the **MIT License** - see the [LICENSE](LICENSE) file for details.
+MIT — see [LICENSE](LICENSE).
